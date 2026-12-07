@@ -17,7 +17,6 @@ ARG PHP_RUN_DEPS="\
     freetype \
     gmp \
     gnu-libiconv \
-    icu-libs \
     libbz2 \
     libc6-compat \
     libjpeg-turbo \
@@ -112,7 +111,7 @@ RUN apk update \
     && cd /tmp \
     && curl -LO https://github.com/unicode-org/icu/releases/download/release-74-1/icu4c-74_1-src.tgz \
     && tar xzf icu4c-74_1-src.tgz \
-    && cd icu/source && ./configure --prefix=/usr && make && make install \
+    && cd icu/source && ./configure --prefix=/usr && make -j"$(nproc)" && make install \
     && cd /tmp \
     && rm -rf /tmp/icu4c-74_1-src.tgz /tmp/icu \
     && docker-php-ext-configure gd \
@@ -122,8 +121,8 @@ RUN apk update \
       --with-webp=/usr \
       --with-xpm=/usr \
     && docker-php-ext-install -j5 ${PHP_EXTENSIONS} ${ADDITIONAL_PHP_EXTENSIONS} \
-    && pecl install -o -f ${PHP_PECL_EXTENSIONS} ${ADDITIONAL_PHP_PECL_EXTENSIONS} \
-    && rm -rf /tmp/pear \
+    && CPPFLAGS="${PHP_CPPFLAGS}" LDFLAGS="${PHP_LDFLAGS}" MAKEFLAGS="-j$(nproc)" pecl install -o -f ${PHP_PECL_EXTENSIONS} ${ADDITIONAL_PHP_PECL_EXTENSIONS} \
+    && rm -rf /tmp/pear /usr/local/lib/php/doc /usr/local/lib/php/test \
     && docker-php-ext-enable ${PHP_EXTENSIONS} ${PHP_PECL_EXTENSIONS} \
     && for ext in ${ADDITIONAL_PHP_EXTENSIONS}; do rm -f /usr/local/etc/php/conf.d/docker-php-ext-${ext}.ini; done \
     && apk del --no-cache .php-build-deps
@@ -174,14 +173,18 @@ ENV TIDEWAYS_APIKEY=''
 ENV TIDEWAYS_DAEMON_URI=''
 ENV TIDEWAYS_CLI_ENABLED=0
 RUN bash -c 'if [ "${TARGETPLATFORM}" == "linux/amd64" ]; then \
-    wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz" \
+    cd /tmp \
+    && wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz" \
     && tar xvzf tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz \
-    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so; fi'
+    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so \
+    && rm -rf /tmp/tideways-php-${TIDEWAYS_VERSION} /tmp/tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz; fi'
 
 RUN bash -c 'if [ "${TARGETPLATFORM}" == "linux/arm64" ]; then \
-    wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz" \
+    cd /tmp \
+    && wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz" \
     && tar xvzf tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz \
-    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so; fi'
+    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so \
+    && rm -rf /tmp/tideways-php-${TIDEWAYS_VERSION} /tmp/tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz; fi'
 
 # Opcache
 RUN /usr/bin/install -d -m 777 /var/run/opcache
