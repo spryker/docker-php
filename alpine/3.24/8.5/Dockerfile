@@ -1,5 +1,7 @@
 # syntax = docker/dockerfile:1.0.2-experimental
 ARG SPRYKER_PHP_VERSION=8.5.13
+ARG ICU_IMAGE=spryker/icu4c:74.1-alpine3.24
+FROM ${ICU_IMAGE} AS icu
 FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.24
 
 ARG TARGETPLATFORM
@@ -83,7 +85,8 @@ ARG ADDITIONAL_PHP_PECL_EXTENSIONS="\
     xlswriter"
 
 ARG CFLAGS="-I/usr/src/php"
-RUN apk update \
+RUN --mount=type=bind,from=icu,source=/icu,target=/tmp/icu \
+    apk update \
     && apk upgrade \
     && apk add --no-cache \
         bash \
@@ -109,12 +112,8 @@ RUN apk update \
         ${PHP_RUN_DEPS} \
     && apk add --no-cache --virtual .php-build-deps ${PHP_BUILD_DEPS} \
     && rm -rf /var/lib/apt/lists/ \
+    && cp -a /tmp/icu/. / \
     && cd /tmp \
-    && curl -LO https://github.com/unicode-org/icu/releases/download/release-74-1/icu4c-74_1-src.tgz \
-    && tar xzf icu4c-74_1-src.tgz \
-    && cd icu/source && ./configure --prefix=/usr && make -j"$(nproc)" && make install \
-    && cd /tmp \
-    && rm -rf /tmp/icu4c-74_1-src.tgz /tmp/icu \
     && docker-php-ext-configure gd \
       --disable-gd-jis-conv \
       --with-freetype=/usr \
