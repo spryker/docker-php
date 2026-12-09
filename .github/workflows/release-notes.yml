@@ -365,6 +365,7 @@ jobs:
           echo "::endgroup::"
 
       - name: 🚀 Create Pull Request
+        id: cpr
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.DOCS_REPO_PAT }}
@@ -379,6 +380,20 @@ jobs:
             - Created new release notes file: `release-notes-spryker-php-${{ needs.generate_notes.outputs.release_date }}.md`
             - Updated sidebar navigation in `about_all_sidebar.yml`
             
-            Please review and merge. ✅
+            This PR is approved automatically and merges once all required checks pass. ✅
           labels: "automation"
           base: master
+
+      - name: ✅ Approve Pull Request
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_REPO_APPROVER_PAT }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        run: gh pr review "$PR_NUMBER" --repo spryker/spryker-docs --approve --body "Automated approval of spryker-php release notes."
+
+      - name: 🔀 Enable Auto-Merge
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_REPO_PAT }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --repo spryker/spryker-docs --auto --squash
