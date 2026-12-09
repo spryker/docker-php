@@ -19,6 +19,7 @@ ARG PHP_RUN_DEPS="\
     freetype \
     gmp \
     gnu-libiconv \
+    icu-data-full \
     libbz2 \
     libc6-compat \
     libjpeg-turbo \

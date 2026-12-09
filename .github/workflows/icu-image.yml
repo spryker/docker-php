@@ -26,6 +26,7 @@ jobs:
           case "$ALPINE" in
             3.23) echo "packages=" >> "$GITHUB_OUTPUT" ;;
             3.24) echo "packages=clang22" >> "$GITHUB_OUTPUT" ;;
+            3.25) echo "packages=" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::No compiler defined for Alpine $ALPINE"; exit 1 ;;
           esac
 
