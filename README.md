@@ -216,7 +216,7 @@ xlswriter 3.0.0   stable
 
 Composer
 ====================
-Composer version 2.11.2 2026-11-10 10:09:37
+Composer version 2.11.3 2026-11-24 10:14:18
 ```
 ##### Run the following to get the report
 ```bash
