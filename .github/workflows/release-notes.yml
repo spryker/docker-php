@@ -129,8 +129,7 @@ jobs:
             "$CURRENT_SCAN_FILE")
 
           if [[ -n "$NEW_VULNS" ]]; then
-            echo -e "\n### New Vulnerabilities Found:" >> fixed_vulns.txt
-            echo "$NEW_VULNS" >> fixed_vulns.txt
+            printf '\n**New vulnerabilities found**\n\n%s\n' "$NEW_VULNS" >> fixed_vulns.txt
           fi
 
       - name: 📤 Upload Diff for ${{ matrix.image_tag }}
@@ -221,7 +220,7 @@ jobs:
             IMAGE_TAG=$(basename "$dir" | sed 's/diff-//')
             FIXED_CVES=$(cat "${dir}/fixed_vulns.txt")
             if [[ "$(echo "$FIXED_CVES" | xargs)" != "$NO_CVES_STRING" ]]; then
-              AUTOMATED_FIXES_BODY+=$(printf '\n**spryker/php:%s** (Automated Scan)\n%s' "$IMAGE_TAG" "$FIXED_CVES")
+              AUTOMATED_FIXES_BODY+=$(printf '\n\n**spryker/php:%s** (Automated Scan)\n\n%s' "$IMAGE_TAG" "$FIXED_CVES")
               HAS_AUTOMATED_FIXES=true
             fi
           done
@@ -232,23 +231,16 @@ jobs:
           # Build security fixes section - only if there's automated fixes OR manual content
           SECURITY_SECTION=""
           if [ "$HAS_AUTOMATED_FIXES" = true ] || [ -n "$MANUAL_FIXES_TRIMMED" ]; then
-            FINAL_SECURITY_TEXT=""
-            if [ "$HAS_AUTOMATED_FIXES" = true ]; then
-              FINAL_SECURITY_TEXT+="${AUTOMATED_FIXES_BODY}"
-            fi
+            FINAL_SECURITY_TEXT="${AUTOMATED_FIXES_BODY}"
             if [ -n "$MANUAL_FIXES_TRIMMED" ]; then
-              if [ "$HAS_AUTOMATED_FIXES" = true ]; then
-                FINAL_SECURITY_TEXT+="\n"
-              fi
-              FINAL_SECURITY_TEXT+="\n${MANUAL_FIXES_RAW}"
+              FINAL_SECURITY_TEXT+=$'\n\n'"${MANUAL_FIXES_RAW}"
             fi
-            SECURITY_SECTION="
+            FINAL_SECURITY_TEXT=$(printf '%s\n' "$FINAL_SECURITY_TEXT" | sed '/./,$!d')
+            SECURITY_SECTION=$'\n\n### Security fixes\n\n'"${FINAL_SECURITY_TEXT}"
+          fi
 
-          ### Security fixes ${FINAL_SECURITY_TEXT}"
-                    fi
-
-                    # Create release notes file
-                    cat << EOF > release-notes-new-file.md
+          # Create release notes file
+          cat << EOF > release-notes-new-file.md
           ---
           title: Release notes for spryker-php $RELEASE_DATE
           description: This document describes the changes that have been recently released.
