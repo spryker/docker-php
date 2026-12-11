@@ -1,5 +1,7 @@
 # syntax = docker/dockerfile:1.0.2-experimental
 ARG SPRYKER_PHP_VERSION=8.4.28
+ARG ICU_IMAGE=spryker/icu4c:74.1-alpine3.24
+FROM ${ICU_IMAGE} AS icu
 FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.24
 
 ARG TARGETPLATFORM
@@ -17,7 +19,7 @@ ARG PHP_RUN_DEPS="\
     freetype \
     gmp \
     gnu-libiconv \
-    icu-libs \
+    icu-data-full \
     libbz2 \
     libc6-compat \
     libjpeg-turbo \
@@ -82,18 +84,18 @@ ARG ADDITIONAL_PHP_PECL_EXTENSIONS="\
     imagick \
     xlswriter"
 
-ARG GRAPHVIZ_BUILD_DEPS="\
-    expat-dev"
-
 ARG CFLAGS="-I/usr/src/php"
-RUN apk update \
+RUN --mount=type=bind,from=icu,source=/icu,target=/tmp/icu \
+    apk update \
     && apk upgrade \
     && apk add --no-cache \
         bash \
         coreutils \
         curl \
+        font-dejavu \
         g++ \
         git \
+        graphviz \
         make \
         mysql-client \
         netcat-openbsd \
@@ -109,14 +111,9 @@ RUN apk update \
         zlib-dev \
         ${PHP_RUN_DEPS} \
     && apk add --no-cache --virtual .php-build-deps ${PHP_BUILD_DEPS} \
-    && apk add --no-cache --virtual .graphviz-build-deps ${GRAPHVIZ_BUILD_DEPS} \
     && rm -rf /var/lib/apt/lists/ \
+    && cp -a /tmp/icu/. / \
     && cd /tmp \
-    && curl -LO https://github.com/unicode-org/icu/releases/download/release-74-1/icu4c-74_1-src.tgz \
-    && tar xzf icu4c-74_1-src.tgz \
-    && cd icu/source && ./configure --prefix=/usr && make && make install \
-    && cd /tmp \
-    && rm -rf /tmp/icu4c-74_1-src.tgz /tmp/icu \
     && docker-php-ext-configure gd \
       --disable-gd-jis-conv \
       --with-freetype=/usr \
@@ -124,8 +121,8 @@ RUN apk update \
       --with-webp=/usr \
       --with-xpm=/usr \
     && docker-php-ext-install -j5 ${PHP_EXTENSIONS} ${ADDITIONAL_PHP_EXTENSIONS} \
-    && pecl install -o -f ${PHP_PECL_EXTENSIONS} ${ADDITIONAL_PHP_PECL_EXTENSIONS} \
-    && rm -rf /tmp/pear \
+    && CPPFLAGS="${PHP_CPPFLAGS}" LDFLAGS="${PHP_LDFLAGS}" MAKEFLAGS="-j$(nproc)" pecl install -o -f ${PHP_PECL_EXTENSIONS} ${ADDITIONAL_PHP_PECL_EXTENSIONS} \
+    && rm -rf /tmp/pear /usr/local/lib/php/doc /usr/local/lib/php/test \
     && docker-php-ext-enable ${PHP_EXTENSIONS} ${PHP_PECL_EXTENSIONS} \
     && for ext in ${ADDITIONAL_PHP_EXTENSIONS}; do rm -f /usr/local/etc/php/conf.d/docker-php-ext-${ext}.ini; done \
     && apk del --no-cache .php-build-deps
@@ -176,24 +173,18 @@ ENV TIDEWAYS_APIKEY=''
 ENV TIDEWAYS_DAEMON_URI=''
 ENV TIDEWAYS_CLI_ENABLED=0
 RUN bash -c 'if [ "${TARGETPLATFORM}" == "linux/amd64" ]; then \
-    wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz" \
+    cd /tmp \
+    && wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz" \
     && tar xvzf tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz \
-    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so; fi'
+    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so \
+    && rm -rf /tmp/tideways-php-${TIDEWAYS_VERSION} /tmp/tideways-php-${TIDEWAYS_VERSION}-alpine-x86_64.tar.gz; fi'
 
 RUN bash -c 'if [ "${TARGETPLATFORM}" == "linux/arm64" ]; then \
-    wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz" \
+    cd /tmp \
+    && wget "https://s3-eu-west-1.amazonaws.com/tideways/extension/${TIDEWAYS_VERSION}/tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz" \
     && tar xvzf tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz \
-    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so; fi'
-
-# GraphViz 7.0.5
-RUN cd /tmp && \
-    curl -L https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/7.0.5/graphviz-7.0.5.tar.gz | tar -zx && \
-    cd /tmp/graphviz-7.0.5 && \
-    ./configure && \
-    make && \
-    make install && \
-    rm -rf /tmp/graphviz-7.0.5 && \
-    apk del --no-cache .graphviz-build-deps
+    && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so \
+    && rm -rf /tmp/tideways-php-${TIDEWAYS_VERSION} /tmp/tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz; fi'
 
 # Opcache
 RUN /usr/bin/install -d -m 777 /var/run/opcache

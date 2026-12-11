@@ -1,0 +1,131 @@
+name: Build ICU image
+
+on:
+  workflow_dispatch:
+    inputs:
+      alpine:
+        description: "Alpine version, e.g. 3.24. Publishes spryker/icu4c:74.1-alpine<version>; an existing tag is never overwritten."
+        type: string
+        required: true
+
+env:
+  IMAGE_REPO: spryker/icu4c
+  TAG: spryker/icu4c:74.1-alpine${{ inputs.alpine }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      compiler_packages: ${{ steps.compiler.outputs.packages }}
+    steps:
+      - name: Resolve compiler
+        id: compiler
+        env:
+          ALPINE: ${{ inputs.alpine }}
+        run: |
+          case "$ALPINE" in
+            3.23) echo "packages=" >> "$GITHUB_OUTPUT" ;;
+            3.24) echo "packages=clang22" >> "$GITHUB_OUTPUT" ;;
+            3.25) echo "packages=" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::No compiler defined for Alpine $ALPINE"; exit 1 ;;
+          esac
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Refuse to overwrite an existing tag
+        run: |
+          if docker buildx imagetools inspect "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists"
+            exit 1
+          fi
+
+  build:
+    name: build (${{ matrix.arch }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: "{{defaultContext}}:icu"
+          build-args: |
+            ALPINE_VERSION=${{ inputs.alpine }}
+            COMPILER_PACKAGES=${{ needs.check.outputs.compiler_packages }}
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.IMAGE_REPO }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Unexpected digest '$DIGEST'"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/digests"
+          echo "$DIGEST" > "$RUNNER_TEMP/digests/${{ matrix.arch }}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: icu-digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Download digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: icu-digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: Create and push multi-arch manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          if docker buildx imagetools inspect "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists"
+            exit 1
+          fi
+          docker buildx imagetools create -t "$TAG" "$IMAGE_REPO@$(cat amd64)" "$IMAGE_REPO@$(cat arm64)"
+          echo "Pin in the Dockerfiles: ARG ICU_IMAGE=$TAG@$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' | jq -r .digest)"
