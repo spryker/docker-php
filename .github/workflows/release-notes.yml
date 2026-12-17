@@ -386,6 +386,6 @@ jobs:
       - name: 🔀 Enable Auto-Merge
         if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
         env:
-          GH_TOKEN: ${{ secrets.DOCS_REPO_PAT }}
+          GH_TOKEN: ${{ secrets.DOCS_REPO_APPROVER_PAT }}
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
         run: gh pr merge "$PR_NUMBER" --repo spryker/spryker-docs --auto --squash
