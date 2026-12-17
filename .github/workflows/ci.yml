@@ -42,6 +42,16 @@ jobs:
           - image: "alpine/3.24/8.5/Dockerfile"
             tags: [ "spryker/php:8.5", "spryker/php:8.5-alpine3.24" ]
 
+          ### Alpine 3.25
+          - image: "alpine/3.25/8.2/Dockerfile"
+            tags: [ "spryker/php:8.2-alpine3.25" ]
+          - image: "alpine/3.25/8.3/Dockerfile"
+            tags: [ "spryker/php:8.3-alpine3.25" ]
+          - image: "alpine/3.25/8.4/Dockerfile"
+            tags: [ "spryker/php:8.4-alpine3.25" ]
+          - image: "alpine/3.25/8.5/Dockerfile"
+            tags: [ "spryker/php:8.5-alpine3.25" ]
+
           ## Debian
           ### Debian bookworm
           - image: "debian/bookworm/8.2/Dockerfile"

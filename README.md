@@ -10,6 +10,7 @@ Extends official PHP Docker images with extensions and tools to be able to run S
 * Based on official PHP images
   * `Alpine 3.23`
   * `Alpine 3.24`
+  * `Alpine 3.25`
   * `Debian "bookworm"`
   
 * Users: `root`, `spryker`
@@ -33,6 +34,10 @@ Extends official PHP Docker images with extensions and tools to be able to run S
 | [spryker/php:8.4](https://hub.docker.com/r/spryker/php/tags?name=8.4)                       | 8.4.28      | Alpine 3.23        | [![](https://images.microbadger.com/badges/image/spryker/php:8.4.svg)](https://microbadger.com/images/spryker/php:8.4 "Get your own image badge on microbadger.com")                       | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.23/8.4/Dockerfile)     |      ✔       |
 | [spryker/php:8.3](https://hub.docker.com/r/spryker/php/tags?name=8.3)                       | 8.3.37      | Alpine 3.23        | [![](https://images.microbadger.com/badges/image/spryker/php:8.3.svg)](https://microbadger.com/images/spryker/php:8.3 "Get your own image badge on microbadger.com")                       | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.23/8.3/Dockerfile)     |      ✔       |
 | [spryker/php:8.2](https://hub.docker.com/r/spryker/php/tags?name=8.2)                       | 8.2.36      | Alpine 3.23        | [![](https://images.microbadger.com/badges/image/spryker/php:8.2.svg)](https://microbadger.com/images/spryker/php:8.2 "Get your own image badge on microbadger.com")                       | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.23/8.2/Dockerfile)     |      ✖       |
+| [spryker/php:8.5-alpine3.25](https://hub.docker.com/r/spryker/php/tags?name=8.5-alpine3.25) | 8.5.13      | Alpine 3.25        | [![](https://images.microbadger.com/badges/image/spryker/php:8.5-alpine3.25.svg)](https://microbadger.com/images/spryker/php:8.5-alpine3.25 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.25/8.5/Dockerfile)     |      ✔       |
+| [spryker/php:8.4-alpine3.25](https://hub.docker.com/r/spryker/php/tags?name=8.4-alpine3.25) | 8.4.28      | Alpine 3.25        | [![](https://images.microbadger.com/badges/image/spryker/php:8.4-alpine3.25.svg)](https://microbadger.com/images/spryker/php:8.4-alpine3.25 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.25/8.4/Dockerfile)     |      ✔       |
+| [spryker/php:8.3-alpine3.25](https://hub.docker.com/r/spryker/php/tags?name=8.3-alpine3.25) | 8.3.37      | Alpine 3.25        | [![](https://images.microbadger.com/badges/image/spryker/php:8.3-alpine3.25.svg)](https://microbadger.com/images/spryker/php:8.3-alpine3.25 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.25/8.3/Dockerfile)     |      ✔       |
+| [spryker/php:8.2-alpine3.25](https://hub.docker.com/r/spryker/php/tags?name=8.2-alpine3.25) | 8.2.36      | Alpine 3.25        | [![](https://images.microbadger.com/badges/image/spryker/php:8.2-alpine3.25.svg)](https://microbadger.com/images/spryker/php:8.2-alpine3.25 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.25/8.2/Dockerfile)     |      ✖       |
 | [spryker/php:8.5-alpine3.24](https://hub.docker.com/r/spryker/php/tags?name=8.5-alpine3.24) | 8.5.13      | Alpine 3.24        | [![](https://images.microbadger.com/badges/image/spryker/php:8.5-alpine3.24.svg)](https://microbadger.com/images/spryker/php:8.5-alpine3.24 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.24/8.5/Dockerfile)     |      ✔       |
 | [spryker/php:8.4-alpine3.24](https://hub.docker.com/r/spryker/php/tags?name=8.4-alpine3.24) | 8.4.28      | Alpine 3.24        | [![](https://images.microbadger.com/badges/image/spryker/php:8.4-alpine3.24.svg)](https://microbadger.com/images/spryker/php:8.4-alpine3.24 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.24/8.4/Dockerfile)     |      ✔       |
 | [spryker/php:8.3-alpine3.24](https://hub.docker.com/r/spryker/php/tags?name=8.3-alpine3.24) | 8.3.37      | Alpine 3.24        | [![](https://images.microbadger.com/badges/image/spryker/php:8.3-alpine3.24.svg)](https://microbadger.com/images/spryker/php:8.3-alpine3.24 "Get your own image badge on microbadger.com") | [:link:](https://github.com/spryker/docker-php/blob/master/alpine/3.24/8.3/Dockerfile)     |      ✔       |
@@ -188,15 +193,15 @@ Installed extensions
 
 Disabled extensions
 ====================
- [ ] amqp 2.2.0
+ [ ] amqp 2.3.0
  [ ] blackfire 1.92.48~linux-musl-x64-non_zts83
  [ ] excimer 1.2.6
  [ ] imagick 3.8.1
- [ ] newrelic 12.13.0.43
+ [ ] newrelic 12.14.0.44
  [ ] otel 
  [ ] pcov 1.0.12
  [ ] protobuf 4.32.1
- [ ] tideways 5.48.0-a64b9ee
+ [ ] tideways 5.49.0-1e4b2be
  [ ] xhprof 2.3.10
  [ ] xlswriter 3.0.0
  [ ] xsl 8.3.37
@@ -204,7 +209,7 @@ Disabled extensions
 INSTALLED PACKAGES, CHANNEL PECL.PHP.NET:
 =========================================
 PACKAGE   VERSION STATE
-amqp      2.2.0   stable
+amqp      2.3.0   stable
 apcu      5.1.28  stable
 excimer   1.2.6   stable
 imagick   3.8.1   stable
@@ -216,7 +221,7 @@ xlswriter 3.0.0   stable
 
 Composer
 ====================
-Composer version 2.11.3 2026-11-24 10:14:18
+Composer version 2.11.4 2026-12-09 16:36:26
 ```
 ##### Run the following to get the report
 ```bash

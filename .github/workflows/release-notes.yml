@@ -34,6 +34,10 @@ jobs:
           - "8.3-alpine3.24"
           - "8.4-alpine3.24"
           - "8.5-alpine3.24"
+          - "8.2-alpine3.25"
+          - "8.3-alpine3.25"
+          - "8.4-alpine3.25"
+          - "8.5-alpine3.25"
 
     steps:
       - name: Checkout repository
