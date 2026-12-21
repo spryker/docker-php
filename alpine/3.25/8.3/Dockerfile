@@ -1,16 +1,16 @@
 # syntax = docker/dockerfile:1.0.2-experimental
-ARG SPRYKER_PHP_VERSION=8.2.36
-ARG ICU_IMAGE=spryker/icu4c:74.1-alpine3.23
+ARG SPRYKER_PHP_VERSION=8.3.38
+ARG ICU_IMAGE=spryker/icu4c:74.1-alpine3.25
 FROM ${ICU_IMAGE} AS icu
-FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.23
+FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.25
 
 ARG TARGETPLATFORM
-ARG COMPOSER_VERSION=2.11.2
-ARG BLACKFIRE_VERSION=1.87.1
-ARG BLACKFIRE_PHP_VERSION=82
-ARG NEWRELIC_VERSION=12.13.0.43
-ARG TIDEWAYS_VERSION=5.48.0
-ARG TIDEWAYS_PHP_VERSION=8.2
+ARG COMPOSER_VERSION=2.11.4
+ARG BLACKFIRE_VERSION=1.92.48
+ARG BLACKFIRE_PHP_VERSION=83
+ARG NEWRELIC_VERSION=12.15.0.45
+ARG TIDEWAYS_VERSION=5.49.0
+ARG TIDEWAYS_PHP_VERSION=8.3
 
 ENV srcRoot /data
 RUN mkdir -p ${srcRoot}
@@ -82,8 +82,7 @@ ARG ADDITIONAL_PHP_PECL_EXTENSIONS="\
     excimer \
     amqp \
     imagick \
-    xlswriter \
-    protobuf"
+    xlswriter"
 
 ARG CFLAGS="-I/usr/src/php"
 RUN --mount=type=bind,from=icu,source=/icu,target=/tmp/icu \
@@ -116,11 +115,11 @@ RUN --mount=type=bind,from=icu,source=/icu,target=/tmp/icu \
     && cp -a /tmp/icu/. / \
     && cd /tmp \
     && docker-php-ext-configure gd \
-        --disable-gd-jis-conv \
-        --with-freetype=/usr \
-        --with-jpeg=/usr \
-        --with-webp=/usr \
-        --with-xpm=/usr \
+      --disable-gd-jis-conv \
+      --with-freetype=/usr \
+      --with-jpeg=/usr \
+      --with-webp=/usr \
+      --with-xpm=/usr \
     && docker-php-ext-install -j5 ${PHP_EXTENSIONS} ${ADDITIONAL_PHP_EXTENSIONS} \
     && CPPFLAGS="${PHP_CPPFLAGS}" LDFLAGS="${PHP_LDFLAGS}" MAKEFLAGS="-j$(nproc)" pecl install -o -f ${PHP_PECL_EXTENSIONS} ${ADDITIONAL_PHP_PECL_EXTENSIONS} \
     && rm -rf /tmp/pear /usr/local/lib/php/doc /usr/local/lib/php/test \
@@ -131,7 +130,21 @@ RUN --mount=type=bind,from=icu,source=/icu,target=/tmp/icu \
 # Related to https://github.com/docker-library/php/issues/240
 ENV LD_PRELOAD /usr/lib/preloadable_libiconv.so
 
-# Blackfire
+# Otel
+RUN echo "https://dl-cdn.alpinelinux.org/alpine/v$(cut -d'.' -f1,2 /etc/alpine-release)/community" >> /etc/apk/repositories
+RUN PHP_VERSION=$(php -r "echo PHP_MAJOR_VERSION.PHP_MINOR_VERSION;") \
+    && apk add --no-cache \
+       php${PHP_VERSION}-pecl-grpc \
+       php${PHP_VERSION}-pecl-protobuf \
+       php${PHP_VERSION}-pecl-opentelemetry
+
+RUN PHP_VERSION=$(php -r "echo PHP_MAJOR_VERSION.PHP_MINOR_VERSION;") \
+    && EXT_DIR=$(php -r "echo ini_get('extension_dir');") \
+    && ln -s /usr/lib/php${PHP_VERSION}/modules/grpc.so $EXT_DIR/grpc.so \
+    && ln -s /usr/lib/php${PHP_VERSION}/modules/protobuf.so $EXT_DIR/protobuf.so \
+    && ln -s /usr/lib/php${PHP_VERSION}/modules/opentelemetry.so $EXT_DIR/opentelemetry.so
+
+## Blackfire
 ENV BLACKFIRE_AGENT_SOCKET=''
 RUN architecture=$(case ${TARGETPLATFORM} in "linux/amd64") echo "amd64" ;; linux/arm64) echo "arm64" ;; *) echo "amd64" ;; esac) \
     && curl -A "Docker" -o /tmp/blackfire.so -D - -L -s https://packages.blackfire.io/binaries/blackfire-php/${BLACKFIRE_VERSION}/blackfire-php-alpine_${architecture}-php-${BLACKFIRE_PHP_VERSION}.so \

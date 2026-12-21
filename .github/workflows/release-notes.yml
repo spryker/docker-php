@@ -27,13 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         image_tag:
-          - "8.2-alpine3.23"
-          - "8.3-alpine3.23"
-          - "8.4-alpine3.23"
-          - "8.2-alpine3.24"
           - "8.3-alpine3.24"
           - "8.4-alpine3.24"
           - "8.5-alpine3.24"
+          - "8.3-alpine3.25"
+          - "8.4-alpine3.25"
+          - "8.5-alpine3.25"
 
     steps:
       - name: Checkout repository
@@ -129,8 +128,7 @@ jobs:
             "$CURRENT_SCAN_FILE")
 
           if [[ -n "$NEW_VULNS" ]]; then
-            echo -e "\n### New Vulnerabilities Found:" >> fixed_vulns.txt
-            echo "$NEW_VULNS" >> fixed_vulns.txt
+            printf '\n**New vulnerabilities found**\n\n%s\n' "$NEW_VULNS" >> fixed_vulns.txt
           fi
 
       - name: 📤 Upload Diff for ${{ matrix.image_tag }}
@@ -221,7 +219,7 @@ jobs:
             IMAGE_TAG=$(basename "$dir" | sed 's/diff-//')
             FIXED_CVES=$(cat "${dir}/fixed_vulns.txt")
             if [[ "$(echo "$FIXED_CVES" | xargs)" != "$NO_CVES_STRING" ]]; then
-              AUTOMATED_FIXES_BODY+=$(printf '\n**spryker/php:%s** (Automated Scan)\n%s' "$IMAGE_TAG" "$FIXED_CVES")
+              AUTOMATED_FIXES_BODY+=$(printf '\n\n**spryker/php:%s** (Automated Scan)\n\n%s' "$IMAGE_TAG" "$FIXED_CVES")
               HAS_AUTOMATED_FIXES=true
             fi
           done
@@ -232,23 +230,16 @@ jobs:
           # Build security fixes section - only if there's automated fixes OR manual content
           SECURITY_SECTION=""
           if [ "$HAS_AUTOMATED_FIXES" = true ] || [ -n "$MANUAL_FIXES_TRIMMED" ]; then
-            FINAL_SECURITY_TEXT=""
-            if [ "$HAS_AUTOMATED_FIXES" = true ]; then
-              FINAL_SECURITY_TEXT+="${AUTOMATED_FIXES_BODY}"
-            fi
+            FINAL_SECURITY_TEXT="${AUTOMATED_FIXES_BODY}"
             if [ -n "$MANUAL_FIXES_TRIMMED" ]; then
-              if [ "$HAS_AUTOMATED_FIXES" = true ]; then
-                FINAL_SECURITY_TEXT+="\n"
-              fi
-              FINAL_SECURITY_TEXT+="\n${MANUAL_FIXES_RAW}"
+              FINAL_SECURITY_TEXT+=$'\n\n'"${MANUAL_FIXES_RAW}"
             fi
-            SECURITY_SECTION="
+            FINAL_SECURITY_TEXT=$(printf '%s\n' "$FINAL_SECURITY_TEXT" | sed '/./,$!d')
+            SECURITY_SECTION=$'\n\n### Security fixes\n\n'"${FINAL_SECURITY_TEXT}"
+          fi
 
-          ### Security fixes ${FINAL_SECURITY_TEXT}"
-                    fi
-
-                    # Create release notes file
-                    cat << EOF > release-notes-new-file.md
+          # Create release notes file
+          cat << EOF > release-notes-new-file.md
           ---
           title: Release notes for spryker-php $RELEASE_DATE
           description: This document describes the changes that have been recently released.
@@ -365,6 +356,7 @@ jobs:
           echo "::endgroup::"
 
       - name: 🚀 Create Pull Request
+        id: cpr
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.DOCS_REPO_PAT }}
@@ -379,6 +371,20 @@ jobs:
             - Created new release notes file: `release-notes-spryker-php-${{ needs.generate_notes.outputs.release_date }}.md`
             - Updated sidebar navigation in `about_all_sidebar.yml`
             
-            Please review and merge. ✅
+            This PR is approved automatically and merges once all required checks pass. ✅
           labels: "automation"
           base: master
+
+      - name: ✅ Approve Pull Request
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_REPO_APPROVER_PAT }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        run: gh pr review "$PR_NUMBER" --repo spryker/spryker-docs --approve --body "Automated approval of spryker-php release notes."
+
+      - name: 🔀 Enable Auto-Merge
+        if: steps.cpr.outputs.pull-request-operation == 'created' || steps.cpr.outputs.pull-request-operation == 'updated'
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_REPO_APPROVER_PAT }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --repo spryker/spryker-docs --auto --squash

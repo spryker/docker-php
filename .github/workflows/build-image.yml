@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       image:
-        description: "Dockerfile path, e.g. alpine/3.24/8.2/Dockerfile."
+        description: "Dockerfile path, e.g. alpine/3.24/8.3/Dockerfile."
         type: string
         required: true
       tags:

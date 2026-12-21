@@ -24,7 +24,6 @@ jobs:
           ALPINE: ${{ inputs.alpine }}
         run: |
           case "$ALPINE" in
-            3.23) echo "packages=" >> "$GITHUB_OUTPUT" ;;
             3.24) echo "packages=clang22" >> "$GITHUB_OUTPUT" ;;
             3.25) echo "packages=" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::No compiler defined for Alpine $ALPINE"; exit 1 ;;
@@ -128,4 +127,3 @@ jobs:
             exit 1
           fi
           docker buildx imagetools create -t "$TAG" "$IMAGE_REPO@$(cat amd64)" "$IMAGE_REPO@$(cat arm64)"
-          echo "Pin in the Dockerfiles: ARG ICU_IMAGE=$TAG@$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest}}' | jq -r .digest)"

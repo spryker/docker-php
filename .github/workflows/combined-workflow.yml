@@ -27,7 +27,7 @@ jobs:
   # Step 3: Release Notes
   release-notes:
     needs: security-scan
-    if: always() && github.event.pull_request.merged == true
+    if: always() && github.event.pull_request.merged == true && contains(github.event.pull_request.body, '- [x] Publish release notes')
     uses: ./.github/workflows/release-notes.yml
     secrets: inherit
     with:

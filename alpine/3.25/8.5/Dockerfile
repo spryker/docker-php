@@ -1,16 +1,16 @@
 # syntax = docker/dockerfile:1.0.2-experimental
-ARG SPRYKER_PHP_VERSION=8.4.28
-ARG ICU_IMAGE=spryker/icu4c:74.1-alpine3.23
+ARG SPRYKER_PHP_VERSION=8.5.14
+ARG ICU_IMAGE=spryker/icu4c:74.1-alpine3.25
 FROM ${ICU_IMAGE} AS icu
-FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.23
+FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.25
 
 ARG TARGETPLATFORM
-ARG COMPOSER_VERSION=2.11.2
-ARG BLACKFIRE_VERSION=1.92.48
-ARG BLACKFIRE_PHP_VERSION=84
-ARG NEWRELIC_VERSION=12.13.0.43
-ARG TIDEWAYS_VERSION=5.48.0
-ARG TIDEWAYS_PHP_VERSION=8.4
+ARG COMPOSER_VERSION=2.11.4
+ARG BLACKFIRE_VERSION=1.92.53
+ARG BLACKFIRE_PHP_VERSION=85
+ARG NEWRELIC_VERSION=12.15.0.45
+ARG TIDEWAYS_VERSION=5.49.0
+ARG TIDEWAYS_PHP_VERSION=8.5
 
 ENV srcRoot /data
 RUN mkdir -p ${srcRoot}
@@ -51,6 +51,8 @@ ARG PHP_BUILD_DEPS="\
     g++ \
     imagemagick-dev"
 
+# opcache is statically linked into the PHP 8.5 binary and can no longer be built
+# as a shared module, so it is not listed here; 90-opcache.ini configures the built-in one.
 ARG PHP_EXTENSIONS="\
     bcmath \
     bz2 \
@@ -59,7 +61,6 @@ ARG PHP_EXTENSIONS="\
     gmp \
     intl \
     mysqli \
-    opcache \
     pcntl \
     pdo_mysql \
     pdo_pgsql \
@@ -220,4 +221,3 @@ RUN mkdir -p /home/spryker/.composer
 RUN bash -c '[[ $COMPOSER_VERSION == "1"* ]] && composer global require hirak/prestissimo && rm -rf /home/spryker/.composer/cache || true'
 
 USER root
-
