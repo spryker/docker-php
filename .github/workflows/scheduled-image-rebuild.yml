@@ -1,0 +1,78 @@
+name: Scheduled image rebuild
+
+on:
+  schedule:
+    - cron: '0 10 * * 1-5'
+      timezone: Europe/Berlin
+    # - cron: '0 10 * * 1'
+    #   timezone: Europe/Berlin
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "docker-php branch, tag or commit to build. Default: spike/optimise-image-rm-icu-graphviz."
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  SOURCE_REF: ${{ inputs.ref || 'spike/optimise-image-rm-icu-graphviz' }}
+
+jobs:
+  setup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      publish: ${{ steps.source.outputs.publish }}
+      matrix: ${{ steps.images.outputs.matrix }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          persist-credentials: false
+
+      - name: Resolve source commit
+        id: source
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ "$SOURCE_REF" = master ]; then echo "publish=true"; else echo "publish=false"; fi >> "$GITHUB_OUTPUT"
+
+      - name: Read images from the CI matrix
+        id: images
+        run: |
+          set -euo pipefail
+          MATRIX=$(yq -o=json '.jobs.build.strategy.matrix.include' .github/workflows/ci.yml \
+            | jq -c '{include: map({image, tags, key: (.image | split("/")[:-1] | join("-"))})}')
+          if [ "$(jq '.include | length' <<<"$MATRIX")" -eq 0 ]; then
+            echo "::error::No images found in .github/workflows/ci.yml"
+            exit 1
+          fi
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          {
+            echo "Source: \`$SOURCE_REF\` ($(git rev-parse --short HEAD))"
+            echo
+            jq -r '.include[] | "- `\(.image)`: \(.tags | join(", "))"' <<<"$MATRIX"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  rebuild:
+    name: ${{ matrix.image }}
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    uses: ./.github/workflows/rebuild-image.yml
+    secrets: inherit
+    with:
+      image: ${{ matrix.image }}
+      key: ${{ matrix.key }}
+      tags: ${{ toJSON(matrix.tags) }}
+      ref: ${{ needs.setup.outputs.sha }}
+      publish: ${{ needs.setup.outputs.publish == 'true' }}
