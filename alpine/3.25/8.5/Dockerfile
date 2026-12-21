@@ -1,14 +1,14 @@
 # syntax = docker/dockerfile:1.0.2-experimental
-ARG SPRYKER_PHP_VERSION=8.2.37
-FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.24
+ARG SPRYKER_PHP_VERSION=8.5.14
+FROM php:${SPRYKER_PHP_VERSION}-fpm-alpine3.25
 
 ARG TARGETPLATFORM
-ARG COMPOSER_VERSION=2.11.3
-ARG BLACKFIRE_VERSION=1.87.1
-ARG BLACKFIRE_PHP_VERSION=82
-ARG NEWRELIC_VERSION=12.13.0.43
-ARG TIDEWAYS_VERSION=5.48.0
-ARG TIDEWAYS_PHP_VERSION=8.2
+ARG COMPOSER_VERSION=2.11.4
+ARG BLACKFIRE_VERSION=1.92.53
+ARG BLACKFIRE_PHP_VERSION=85
+ARG NEWRELIC_VERSION=12.15.0.45
+ARG TIDEWAYS_VERSION=5.49.0
+ARG TIDEWAYS_PHP_VERSION=8.5
 
 ENV srcRoot /data
 RUN mkdir -p ${srcRoot}
@@ -49,6 +49,8 @@ ARG PHP_BUILD_DEPS="\
     g++ \
     imagemagick-dev"
 
+# opcache is statically linked into the PHP 8.5 binary and can no longer be built
+# as a shared module, so it is not listed here; 90-opcache.ini configures the built-in one.
 ARG PHP_EXTENSIONS="\
     bcmath \
     bz2 \
@@ -57,7 +59,6 @@ ARG PHP_EXTENSIONS="\
     gmp \
     intl \
     mysqli \
-    opcache \
     pcntl \
     pdo_mysql \
     pdo_pgsql \
@@ -80,8 +81,7 @@ ARG ADDITIONAL_PHP_PECL_EXTENSIONS="\
     excimer \
     amqp \
     imagick \
-    xlswriter \
-    protobuf"
+    xlswriter"
 
 ARG GRAPHVIZ_BUILD_DEPS="\
     expat-dev"
@@ -119,11 +119,11 @@ RUN apk update \
     && cd /tmp \
     && rm -rf /tmp/icu4c-74_1-src.tgz /tmp/icu \
     && docker-php-ext-configure gd \
-        --disable-gd-jis-conv \
-        --with-freetype=/usr \
-        --with-jpeg=/usr \
-        --with-webp=/usr \
-        --with-xpm=/usr \
+      --disable-gd-jis-conv \
+      --with-freetype=/usr \
+      --with-jpeg=/usr \
+      --with-webp=/usr \
+      --with-xpm=/usr \
     && docker-php-ext-install -j5 ${PHP_EXTENSIONS} ${ADDITIONAL_PHP_EXTENSIONS} \
     && pecl install -o -f ${PHP_PECL_EXTENSIONS} ${ADDITIONAL_PHP_PECL_EXTENSIONS} \
     && rm -rf /tmp/pear \
@@ -134,7 +134,21 @@ RUN apk update \
 # Related to https://github.com/docker-library/php/issues/240
 ENV LD_PRELOAD /usr/lib/preloadable_libiconv.so
 
-# Blackfire
+# Otel
+RUN echo "https://dl-cdn.alpinelinux.org/alpine/v$(cut -d'.' -f1,2 /etc/alpine-release)/community" >> /etc/apk/repositories
+RUN PHP_VERSION=$(php -r "echo PHP_MAJOR_VERSION.PHP_MINOR_VERSION;") \
+    && apk add --no-cache \
+       php${PHP_VERSION}-pecl-grpc \
+       php${PHP_VERSION}-pecl-protobuf \
+       php${PHP_VERSION}-pecl-opentelemetry
+
+RUN PHP_VERSION=$(php -r "echo PHP_MAJOR_VERSION.PHP_MINOR_VERSION;") \
+    && EXT_DIR=$(php -r "echo ini_get('extension_dir');") \
+    && ln -s /usr/lib/php${PHP_VERSION}/modules/grpc.so $EXT_DIR/grpc.so \
+    && ln -s /usr/lib/php${PHP_VERSION}/modules/protobuf.so $EXT_DIR/protobuf.so \
+    && ln -s /usr/lib/php${PHP_VERSION}/modules/opentelemetry.so $EXT_DIR/opentelemetry.so
+
+## Blackfire
 ENV BLACKFIRE_AGENT_SOCKET=''
 RUN architecture=$(case ${TARGETPLATFORM} in "linux/amd64") echo "amd64" ;; linux/arm64) echo "arm64" ;; *) echo "amd64" ;; esac) \
     && curl -A "Docker" -o /tmp/blackfire.so -D - -L -s https://packages.blackfire.io/binaries/blackfire-php/${BLACKFIRE_VERSION}/blackfire-php-alpine_${architecture}-php-${BLACKFIRE_PHP_VERSION}.so \
@@ -172,7 +186,7 @@ RUN bash -c 'if [ "${TARGETPLATFORM}" == "linux/arm64" ]; then \
     && tar xvzf tideways-php-${TIDEWAYS_VERSION}-alpine-arm64.tar.gz \
     && cp ./tideways-php-${TIDEWAYS_VERSION}/tideways-php-alpine-${TIDEWAYS_PHP_VERSION}.so $(php-config --extension-dir)/tideways.so; fi'
 
-#GraphViz 7.0.5
+# GraphViz 7.0.5
 RUN cd /tmp && \
     curl -L https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/7.0.5/graphviz-7.0.5.tar.gz | tar -zx && \
     cd /tmp/graphviz-7.0.5 && \
@@ -216,4 +230,3 @@ RUN mkdir -p /home/spryker/.composer
 RUN bash -c '[[ $COMPOSER_VERSION == "1"* ]] && composer global require hirak/prestissimo && rm -rf /home/spryker/.composer/cache || true'
 
 USER root
-
