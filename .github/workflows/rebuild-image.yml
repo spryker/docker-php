@@ -1,0 +1,343 @@
+name: Rebuild image
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: "Dockerfile path, e.g. alpine/3.24/8.3/Dockerfile."
+        type: string
+        required: true
+      key:
+        description: "Image key for artifact and candidate names, e.g. alpine-3.24-8.3."
+        type: string
+        required: true
+      tags:
+        description: "JSON array of image tags; the first one is the primary tag."
+        type: string
+        required: true
+      ref:
+        description: "Commit to build."
+        type: string
+        required: true
+      publish:
+        description: "Push the image if both shops pass on both architectures and the image content changed."
+        type: boolean
+        default: false
+
+env:
+  IMAGE_REPO: spryker/php
+  # Never published, so a shop build cannot fall back to a pulled image; docker-sdk derives the Node distro from this name.
+  SPRYKER_PLATFORM_IMAGE: spryker/php:${{ inputs.key }}-candidate
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: ${{ inputs.image }}
+          platforms: ${{ matrix.platform }}
+          tags: ${{ env.SPRYKER_PLATFORM_IMAGE }}
+          provenance: false
+          sbom: false
+          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+
+      - name: Load image
+        run: docker load -i "$RUNNER_TEMP/image.tar"
+
+      - name: Smoke test
+        run: |
+          docker run --rm "$SPRYKER_PLATFORM_IMAGE" php -v
+          docker run --rm "$SPRYKER_PLATFORM_IMAGE" php -m
+
+      - name: Compare with the published image
+        env:
+          PUBLISHED: ${{ fromJSON(inputs.tags)[0] }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          REPORT="$RUNNER_TEMP/report"
+          mkdir -p "$REPORT"
+          bash .github/compare-images.sh "$SPRYKER_PLATFORM_IMAGE" > "$REPORT/candidate.txt"
+          if docker buildx imagetools inspect "$PUBLISHED" >/dev/null 2>&1; then
+            docker pull --quiet "$PUBLISHED"
+            bash .github/compare-images.sh "$PUBLISHED" > "$REPORT/published.txt"
+            if cmp -s "$REPORT/published.txt" "$REPORT/candidate.txt"; then STATUS=unchanged; else STATUS=changed; fi
+          else
+            STATUS=new
+          fi
+          echo "$STATUS" > "$REPORT/status"
+          {
+            echo "**$PUBLISHED ($ARCH): $STATUS**"
+            if [ "$STATUS" = changed ]; then
+              echo
+              echo "<details><summary>Report diff</summary>"
+              echo
+              echo '```diff'
+              diff -u --label "$PUBLISHED" --label "$SPRYKER_PLATFORM_IMAGE" "$REPORT/published.txt" "$REPORT/candidate.txt" || true
+              echo '```'
+              echo
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ inputs.key }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/report
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload image
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ inputs.key }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+
+  test:
+    name: ${{ matrix.suite.id }} (${{ matrix.arch }})
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        suite:
+          - id: b2b-demo-shop-functional
+            repository: spryker-shop/b2b-demo-shop
+            docker_sdk: master
+            install: |
+              docker/sdk boot deploy.ci.functional.mariadb.yml
+              docker/sdk up -t
+              docker/sdk cli composer dump-autoload -o -a --apcu
+            test: |
+              docker/sdk testing codecept run -c codeception.functional.yml
+
+          - id: b2b-demo-shop-acceptance-api
+            repository: spryker-shop/b2b-demo-shop
+            docker_sdk: master
+            install: |
+              docker/sdk boot deploy.ci.acceptance.mariadb.yml
+              docker/sdk up -t
+              docker/sdk cli composer dump-autoload -o -a --apcu
+              docker/sdk testing codecept fixtures
+              docker/sdk console queue:worker:start --stop-when-empty
+            test: |
+              docker/sdk testing codecept run -c codeception.acceptance.yml
+              docker/sdk testing codecept run -c codeception.api.yml
+
+          - id: b2b-demo-marketplace-functional
+            repository: spryker-shop/b2b-demo-marketplace
+            docker_sdk: .git.docker
+            install: |
+              COMPOSER_IGNORE_CHROMEDRIVER=1 composer install -q --ignore-platform-reqs --optimize-autoloader --no-interaction --prefer-install=auto
+              docker/sdk boot .github/deploy/deploy.ci.functional.mariadb.yml
+              docker/sdk up -t
+              docker/sdk cli composer dump-autoload -o -a --apcu -q
+              docker/sdk testing console queue:worker:start --stop-when-empty
+            test: |
+              docker/sdk testing codecept run -c tests/codeception.ci.functional.yml
+
+          - id: b2b-demo-marketplace-acceptance-api
+            repository: spryker-shop/b2b-demo-marketplace
+            docker_sdk: .git.docker
+            install: |
+              composer install -q --ignore-platform-reqs --optimize-autoloader --no-interaction --prefer-install=auto
+              docker/sdk boot .github/deploy/deploy.ci.acceptance.mariadb.yml
+              docker/sdk up -t
+              docker/sdk testing codecept fixtures
+              docker/sdk testing composer dump-autoload -o -a --apcu -q
+              docker/sdk testing console queue:worker:start --stop-when-empty
+            test: |
+              docker/sdk testing codecept run:filtered -g EndToEnd --include tests/PyzTest/Glue --skip BackendApiIntegration
+              docker/sdk testing codecept run:filtered '*::BackendApiIntegration'
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    env:
+      PROGRESS_TYPE: plain
+      TRAVIS: 1
+      SPRYKER_CURRENT_REGION: EU
+      DYNAMIC_STORE_MODE: true
+
+    # No Docker Hub login or other secrets here: this job runs shop code and its Composer dependencies.
+    steps:
+      - name: Check out ${{ matrix.suite.repository }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.suite.repository }}
+          persist-credentials: false
+
+      - name: Download image
+        uses: actions/download-artifact@v8
+        with:
+          name: image-${{ inputs.key }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image
+
+      - name: Load image
+        run: |
+          docker load -i "$RUNNER_TEMP/image/image.tar"
+          rm "$RUNNER_TEMP/image/image.tar"
+          docker image inspect --format '{{.Id}} {{.Architecture}}' "$SPRYKER_PLATFORM_IMAGE"
+
+      - name: Clone docker-sdk
+        env:
+          DOCKER_SDK_REF: ${{ matrix.suite.docker_sdk }}
+        run: |
+          REF="$DOCKER_SDK_REF"
+          if [ "$REF" = .git.docker ]; then REF=$(cat .git.docker); fi
+          git clone --quiet https://github.com/spryker/docker-sdk.git ./docker
+          git -C ./docker checkout --quiet "$REF"
+          git -C ./docker log -1 --format='docker-sdk %h %s'
+
+      - name: Configure sysctl limits
+        run: |
+          sudo sysctl -w vm.swappiness=10
+          sudo sysctl -w fs.file-max=262144
+          sudo sysctl -w vm.max_map_count=262144
+
+      - name: Point Spryker hosts at loopback
+        if: hashFiles('.github/actions/setup-etc-hosts/action.yml') != ''
+        uses: ./.github/actions/setup-etc-hosts
+
+      - name: Install
+        run: ${{ matrix.suite.install }}
+
+      - name: Test
+        run: ${{ matrix.suite.test }}
+
+      - name: Collect container logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"
+          for CONTAINER in $(docker ps -a --format '{{.Names}}'); do
+            docker logs "$CONTAINER" > "$RUNNER_TEMP/logs/$CONTAINER.log" 2>&1 || true
+          done
+
+      - name: Upload container logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-${{ inputs.key }}-${{ matrix.arch }}-${{ matrix.suite.id }}
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  changes:
+    needs: [build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      publish: ${{ steps.changes.outputs.publish }}
+
+    steps:
+      - name: Download reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: report-${{ inputs.key }}-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Detect changes
+        id: changes
+        env:
+          KEY: ${{ inputs.key }}
+          PRIMARY_TAG: ${{ fromJSON(inputs.tags)[0] }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          AMD64=$(cat "$RUNNER_TEMP/reports/report-$KEY-amd64/status")
+          ARM64=$(cat "$RUNNER_TEMP/reports/report-$KEY-arm64/status")
+          if [ "$AMD64" = unchanged ] && [ "$ARM64" = unchanged ]; then CHANGED=false; else CHANGED=true; fi
+          if [ "$CHANGED" = true ] && [ "$PUBLISH" = true ]; then echo "publish=true"; else echo "publish=false"; fi >> "$GITHUB_OUTPUT"
+          echo "**$PRIMARY_TAG** passed both shops on amd64 and arm64. amd64: $AMD64, arm64: $ARM64, changed: $CHANGED." >> "$GITHUB_STEP_SUMMARY"
+
+  # publish:
+  #   needs: changes
+  #   if: needs.changes.outputs.publish == 'true'
+  #   runs-on: ubuntu-24.04
+  #   timeout-minutes: 30
+  #   env:
+  #     KEY: ${{ inputs.key }}
+  #     TAGS_JSON: ${{ inputs.tags }}
+  #
+  #   steps:
+  #     - name: Download images
+  #       uses: actions/download-artifact@v8
+  #       with:
+  #         pattern: image-${{ inputs.key }}-*
+  #         path: ${{ runner.temp }}/images
+  #
+  #     - name: Login to DockerHub
+  #       uses: docker/login-action@v4
+  #       with:
+  #         username: ${{ secrets.DOCKER_USERNAME }}
+  #         password: ${{ secrets.DOCKER_PASSWORD }}
+  #
+  #     - name: Push per arch by digest
+  #       run: |
+  #         set -euo pipefail
+  #         mkdir -p "$RUNNER_TEMP/digests"
+  #         for ARCH in amd64 arm64; do
+  #           ARCHIVE="$RUNNER_TEMP/images/image-$KEY-$ARCH/image.tar"
+  #           DIGEST=$(tar -xOf "$ARCHIVE" index.json | jq -r '.manifests[0].digest')
+  #           skopeo copy --preserve-digests --authfile "${DOCKER_CONFIG:-$HOME/.docker}/config.json" \
+  #             "oci-archive:$ARCHIVE" "docker://docker.io/$IMAGE_REPO@$DIGEST"
+  #           echo "$DIGEST" > "$RUNNER_TEMP/digests/$ARCH"
+  #         done
+  #
+  #     - name: Publish tags
+  #       run: |
+  #         set -euo pipefail
+  #         BACKUP_SUFFIX=$(date -u +%Y%m%d)
+  #         TAG_ARGS=()
+  #         for IMAGE_TAG in $(jq -r '.[]' <<<"$TAGS_JSON"); do
+  #           if docker buildx imagetools inspect "$IMAGE_TAG" >/dev/null 2>&1 \
+  #             && ! docker buildx imagetools inspect "$IMAGE_TAG-$BACKUP_SUFFIX" >/dev/null 2>&1; then
+  #             docker buildx imagetools create -t "$IMAGE_TAG-$BACKUP_SUFFIX" "$IMAGE_TAG"
+  #           fi
+  #           TAG_ARGS+=(-t "$IMAGE_TAG")
+  #         done
+  #         docker buildx imagetools create "${TAG_ARGS[@]}" \
+  #           "$IMAGE_REPO@$(cat "$RUNNER_TEMP/digests/amd64")" "$IMAGE_REPO@$(cat "$RUNNER_TEMP/digests/arm64")"
+  #         docker buildx imagetools inspect "${TAG_ARGS[1]}"
